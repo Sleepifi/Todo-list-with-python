@@ -4,6 +4,9 @@ from datetime import datetime
 from models import Task, Event
 
 
+def so(m):
+    print(f"error:{m}")
+
 class Database:
 
     def __init__(self, filename="smart_planner.db"):
@@ -55,7 +58,7 @@ class Database:
                 FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
             )
             """)
-        except sqlite3.Error as e:
+        except sqlite3.Error:
             connection.rollback()
             raise
         else:
@@ -131,9 +134,9 @@ class Database:
 
     def add_task(self, task):
         connection = self.connect()
-        cursor = connection.cursor()
 
         try:
+            cursor = connection.cursor()
             cursor.execute("""
                 INSERT INTO tasks
                 (title, priority, duration, deadline, status)
@@ -142,7 +145,7 @@ class Database:
                 task.title,
                 task.priority,
                 task.duration,
-                task.deadline,
+                task.deadline.isoformat(),
                 task.status
             ))
 
@@ -153,27 +156,26 @@ class Database:
 
             return task_id
 
-        except sqlite3.IntegrityError:
+        except sqlite3.Error:
             connection.rollback()
-            print("Не удалось добавить задачу.")
-            return None
+            raise
 
         finally:
             connection.close()
 
     def add_event(self, event):
         connection = self.connect()
-        cursor = connection.cursor()
 
         try:
+            cursor = connection.cursor()
             cursor.execute("""
                 INSERT INTO events
                 (task_id, start, end)
                 VALUES (?, ?, ?)
             """, (
                 event.task_id,
-                event.start,
-                event.end
+                event.start.isoformat(),
+                event.end.isoformat()
             ))
 
             connection.commit()
@@ -182,87 +184,65 @@ class Database:
             event.event_id = event_id
 
             return event_id
-
-        except sqlite3.IntegrityError:
+        
+        except sqlite3.Error:
             connection.rollback()
-            print(
-                f"Не удалось добавить событие: "
-                f"задачи с id {event.task_id} не существует."
-            )
-            return None
-
+            raise
         finally:
             connection.close()
 
-    def update_thing(self, db: str, column: str, value, id: int):
-        connection = self.connect()
-        cursor = connection.cursor()
+    def update_thing(self, db: str, column: str, value, record_id: int):
+        white_list = {
+            "tasks": {"title", "priority", "duration", "deadline", "status"},
+            "events": {"task_id", "start", "end"},
+        }
+        iso_formats_columns = {"deadline", "start", "end"}
 
-        try:
-            cmd = f"UPDATE {db} SET {column} = ? WHERE id = ?"
-            white_list = {
-                "tasks": {"title", "priority", "duration", "deadline", "status"},
-                "events": {"task_id", "start", "end"},
-            }
-
-            if db not in white_list or column not in white_list[db]:
-                raise ValueError("Недопустимая таблица или колонка")
+        if db not in white_list or column not in white_list[db]:
+            raise ValueError("Недопустимая таблица или колонка")         
+        
+        if column in iso_formats_columns:
+            if not isinstance(value,datetime): 
+                raise TypeError("Для этого поля ожидается datetime")
             
-            cursor.execute(cmd, (value, id))
+            value=value.isoformat()
+        cmd = f"UPDATE {db} SET {column} = ? WHERE id = ?"
+        
+        connection = self.connect()
+        try:
+            cursor = connection.cursor()
+            
+            cursor.execute(cmd, (value, record_id))
+            if cursor.rowcount == 0:
+                raise ValueError(f"Запись с id:{record_id} не найдена")
+        except sqlite3.Error:
+            connection.rollback()
+            raise
+        else:
             connection.commit()
-
-        except sqlite3.IntegrityError:
-            connection.rollback()
-            print("Не удалось обновить запись.")
-
-        except ValueError:
-            connection.rollback()
-
         finally:
             connection.close()
 
-    def delete_thing(self, db: str, id: int):
+    def delete_thing(self, db: str, record_id: int):
+        white_list = {"events", "tasks"}
+
+        if db not in white_list:
+            raise ValueError("Недопустимая таблица")
+        
+        cmd = f"DELETE FROM {db} WHERE id = ?"
+
         connection = self.connect()
-        cursor = connection.cursor()
 
         try:
-            if db == "tasks":
-                cmd = "DELETE FROM tasks WHERE id = ?"
-                cursor.execute(cmd, (id,))
+            cursor = connection.cursor()
+            cursor.execute(cmd, (record_id,))
 
-            elif db == "events":
-                cmd = "DELETE FROM events WHERE id = ?"
-                cursor.execute(cmd, (id,))
-
-            connection.commit()
-
-        except sqlite3.IntegrityError:
+            if cursor.rowcount == 0:
+                raise ValueError(f"Запись с id:{record_id} не найдена")
+        except sqlite3.Error:
             connection.rollback()
-            print("Не удалось удалить запись.")
-
+            raise
+        else:
+            connection.commit()
         finally:
             connection.close()
-
-
-if __name__ == "__main__":
-    # тест
-    db = Database()
-    db.create_table()
-    """  task = Task(
-        1,
-        "Test",
-        10,
-        120,
-        "2027-09-17",
-        "good"
-    ) """
-    #task_id = db.add_task(task)
-    #print("Создана задача с id:", task_id)
-    event = Event(
-        1,
-        2,
-        str(datetime.datetime.now()),
-        "2027-09-17 12:00:00"
-    )
-    event_id = db.add_event(event)
-    print("Создано событие с id:", event_id)

@@ -41,7 +41,6 @@ class Event:
         self.task_id = task_id
         self.start = start
         self.end = end
-
     def __str__(self):
         return(f"""
         event_id={self.event_id}
