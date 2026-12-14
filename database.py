@@ -16,102 +16,110 @@ class Database:
 
     def table_exist(self, name):
         connection = self.connect()
-        cursor = connection.cursor()
-
-        result = cursor.execute(
-            """
-            SELECT name
-            FROM sqlite_master
-            WHERE type = 'table' AND name = ?
-            """,
-            (name,)
-        ).fetchone()
-
-        connection.close()
+        try:
+            cursor = connection.cursor()
+            result = cursor.execute(
+                """
+                SELECT name
+                FROM sqlite_master
+                WHERE type = 'table' AND name = ?
+                """,
+                (name,)
+            ).fetchone()
+        finally:
+            connection.close()
 
         return result is not None
 
     def create_table(self):
         connection = self.connect()
-        cursor = connection.cursor()
+        try:
+            cursor = connection.cursor()
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tasks(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                priority INTEGER NOT NULL,
+                duration INTEGER NOT NULL,
+                deadline TEXT NOT NULL,
+                status TEXT NOT NULL
+            )
+            """)
 
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS tasks(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            priority INTEGER NOT NULL,
-            duration INTEGER NOT NULL,
-            deadline TEXT NOT NULL,
-            status TEXT NOT NULL
-        )
-        """)
-
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS events(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            task_id INTEGER NOT NULL,
-            start TEXT NOT NULL,
-            end TEXT NOT NULL,
-            FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
-        )
-        """)
-
-        connection.commit()
-        connection.close()
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS events(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER NOT NULL,
+                start TEXT NOT NULL,
+                end TEXT NOT NULL,
+                FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
+            )
+            """)
+        except sqlite3.Error as e:
+            connection.rollback()
+            raise
+        else:
+            connection.commit()
+        finally:
+            connection.close()
 
     def get_tasks(self):
         connection = self.connect()
-        cursor = connection.cursor()
+        try:
+            cursor = connection.cursor()
 
-        cursor.execute("""
-            SELECT id, title, priority, duration, deadline, status
-            FROM tasks
-        """)
+            cursor.execute("""
+                SELECT id, title, priority, duration, deadline, status
+                FROM tasks
+            """)
 
-        rows = cursor.fetchall()
+            rows = cursor.fetchall()
 
-        tasks = []
+            tasks = []
 
-        for row in rows:
-            task = Task(
-                task_id=row[0],
-                title=row[1],
-                priority=row[2],
-                duration=row[3],
-                deadline=datetime.fromisoformat(row[4]),
-                status=row[5]
-            )
+            for row in rows:
+                task = Task(
+                    task_id=row[0],
+                    title=row[1],
+                    priority=row[2],
+                    duration=row[3],
+                    deadline=datetime.fromisoformat(row[4]),
+                    status=row[5]
+                )
 
-            tasks.append(task)
+                tasks.append(task)
 
-        connection.close()
+        finally:
+            connection.close()
 
         return tasks
 
     def get_events(self):
         connection = self.connect()
-        cursor = connection.cursor()
+        try:
+            cursor = connection.cursor()
 
-        cursor.execute("""
-            SELECT id, task_id, start, end
-            FROM events
-        """)
+            cursor.execute("""
+                SELECT id, task_id, start, end
+                FROM events
+            """)
 
-        rows = cursor.fetchall()
+            rows = cursor.fetchall()
 
-        events = []
+            events = []
 
-        for row in rows:
-            event = Event(
-                event_id=row[0],
-                task_id=row[1],
-                start=datetime.fromisoformat(row[2]),
-                end=datetime.fromisoformat(row[3])
-            )
+            for row in rows:
+                event = Event(
+                    event_id=row[0],
+                    task_id=row[1],
+                    start=datetime.fromisoformat(row[2]),
+                    end=datetime.fromisoformat(row[3])
+                )
 
-            events.append(event)
+                events.append(event)
 
-        connection.close()
+        finally:
+            connection.close()
 
         return events
 
